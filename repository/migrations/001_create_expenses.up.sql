@@ -4,6 +4,6 @@ CREATE TABLE IF NOT EXISTS expenses (
 	category_id INTEGER NOT NULL,
 	user_id INTEGER NOT NULL,
 	description TEXT,
-	date DATETIME NOT NULL
+	date TEXT NOT NULL
 );
 

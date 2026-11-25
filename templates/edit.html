@@ -1,28 +1,30 @@
 {{define "content"}}
 <h1>Редактирование траты</h1>
 
-<form method="POST" action="/expenses/{{.Expense.ID}}/edit">
+{{if .Error}}<p>{{.Error}}</p>{{end}}
+
+<form method="POST" action="/expenses/{{.ID}}/edit">
 	<label>
 		Сумма:
-		<input type="number" name="amount" value="{{.Expense.Amount}}" required>
+		<input type="number" name="amount" value="{{.Form.Amount}}" required>
 	</label>
 	<br>
 
 	<label>
 		Описание:
-		<input type="text" name="description" value="{{.Expense.Description}}" required>
+		<input type="text" name="description" value="{{.Form.Description}}" required>
 	</label>
 	<br>
 
 	<label>
 		Дата:
-		<input type="date" name="date" value="{{.Expense.Date.Format "2006-01-02"}}" required>
+		<input type="date" name="date" value="{{.Form.Date}}" required>
 	</label>
 	<br>
 
 	<select name="category_id" required>
 		{{range .Categories}}
-			<option value="{{.ID}}" {{if eq .ID $.Expense.CategoryID}}selected{{end}}>
+			<option value="{{.ID}}" {{if eq .ID $.Form.CategoryID}}selected{{end}}>
 				{{.Name}}
 			</option>
 		{{end}}

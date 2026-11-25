@@ -43,7 +43,7 @@ func main() {
 
 
     fmt.Println("server is listening on http://localhost:8080 ...")
-    err := http.ListenAndServe(":8080", nil)
+    err := http.ListenAndServe(":8080", handlers.LogRequests(handlers.RecoverPanic(http.DefaultServeMux)))
     if err != nil {
         fmt.Printf("server error: %s", err)
     }

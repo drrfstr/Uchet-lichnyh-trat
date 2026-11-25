@@ -3,10 +3,10 @@ package repository
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
-
-	// "time"
+	"time"
 
 	"project/models"
 
@@ -66,36 +66,50 @@ func (r *ExpenseRepository) Close() {
 	r.db.Close()
 }
 
-
-
-
-func (r *ExpenseRepository) CreateExpense(e models.Expense) (int64, error) {
-	result, err := r.db.Exec(
-		"INSERT INTO expenses (amount, description, date, category_id, user_id) VALUES (?, ?, ?, ?, ?)",
-		e.Amount, e.Description, e.Date, e.CategoryID, e.UserID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.LastInsertId()
+type rowScanner interface {
+	Scan(dest ...any) error
 }
 
-func (r *ExpenseRepository) GetAll() ([]models.Expense, error) {
-	rows, err := r.db.Query(`
-	SELECT e.id, e.amount, e.description, e.date, e.category_id, c.name as category_name, e.user_id
-	FROM expenses e 
-	LEFT JOIN categories c ON e.category_id = c.id 
-	ORDER BY e.id
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+const expenseColumns = `SELECT e.id, e.amount, e.description, e.date, e.category_id, COALESCE(c.name, '') AS category_name, e.user_id
+	FROM expenses e
+	LEFT JOIN categories c ON e.category_id = c.id`
 
+func parseStoredDate(raw string) (time.Time, error) {
+	layouts := []string{
+		models.DateLayout,
+		"2006-01-02 15:04:05 -0700 MST",
+		time.RFC3339,
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("неизвестный формат даты: %s", raw)
+}
+
+func scanExpense(sc rowScanner) (models.Expense, error) {
+	var e models.Expense
+	var storedDate string
+
+	err := sc.Scan(&e.ID, &e.Amount, &e.Description, &storedDate, &e.CategoryID, &e.CategoryName, &e.UserID)
+	if err != nil {
+		return models.Expense{}, err
+	}
+
+	e.Date, err = parseStoredDate(storedDate)
+	if err != nil {
+		return models.Expense{}, err
+	}
+
+	return e, nil
+}
+
+func scanExpenses(rows *sql.Rows) ([]models.Expense, error) {
 	var expenses []models.Expense
+
 	for rows.Next() {
-		var e models.Expense
-		err := rows.Scan(&e.ID, &e.Amount, &e.Description, &e.Date, &e.CategoryID, &e.CategoryName, &e.UserID)
+		e, err := scanExpense(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -109,29 +123,54 @@ func (r *ExpenseRepository) GetAll() ([]models.Expense, error) {
 	return expenses, nil
 }
 
-func (r *ExpenseRepository) GetByID(id int64, userID int) (models.Expense, error) {
-	var e models.Expense
-	err := r.db.QueryRow(
-		`SELECT e.id, e.amount, e.description, e.date, e.category_id, c.name as category_name, e.user_id
-	FROM expenses e 
-	LEFT JOIN categories c ON e.category_id = c.id
-	WHERE e.id = ? AND user_id = ?`,
-		id, userID,
-	).Scan(&e.ID, &e.Amount, &e.Description, &e.Date, &e.CategoryID, &e.CategoryName, &e.UserID)
+func (r *ExpenseRepository) CreateExpense(e models.Expense) (int, error) {
+	result, err := r.db.Exec(
+		"INSERT INTO expenses (amount, description, date, category_id, user_id) VALUES (?, ?, ?, ?, ?)",
+		e.Amount, e.Description, e.Date.Format(models.DateLayout), e.CategoryID, e.UserID,
+	)
+	if err != nil {
+		return 0, err
+	}
 
+	id, err := result.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+
+	return int(id), nil
+}
+
+func (r *ExpenseRepository) GetAll() ([]models.Expense, error) {
+	rows, err := r.db.Query(expenseColumns + " ORDER BY e.id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return scanExpenses(rows)
+}
+
+func (r *ExpenseRepository) GetByID(id int, userID int) (models.Expense, error) {
+	row := r.db.QueryRow(
+		expenseColumns+" WHERE e.id = ? AND e.user_id = ?",
+		id, userID,
+	)
+
+	e, err := scanExpense(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return models.Expense{}, errors.New("трата не найдена")
 		}
 		return models.Expense{}, err
 	}
+
 	return e, nil
 }
 
 func (r *ExpenseRepository) Update(e models.Expense) error {
 	result, err := r.db.Exec(
 		"UPDATE expenses SET amount = ?, description = ?, date = ?, category_id = ? WHERE id = ? AND user_id = ?",
-		e.Amount, e.Description, e.Date, e.CategoryID, e.ID, e.UserID,
+		e.Amount, e.Description, e.Date.Format(models.DateLayout), e.CategoryID, e.ID, e.UserID,
 	)
 	if err != nil {
 		return err
@@ -147,7 +186,7 @@ func (r *ExpenseRepository) Update(e models.Expense) error {
 	return nil
 }
 
-func (r *ExpenseRepository) Delete(id int64, userID int) error {
+func (r *ExpenseRepository) Delete(id int, userID int) error {
 	result, err := r.db.Exec("DELETE FROM expenses WHERE id = ? AND user_id = ?", id, userID)
 	if err != nil {
 		return err
@@ -162,9 +201,6 @@ func (r *ExpenseRepository) Delete(id int64, userID int) error {
 	}
 	return nil
 }
-
-
-
 
 func (r *ExpenseRepository) GetAllCategories() ([]models.Category, error) {
 	rows, err := r.db.Query("SELECT id, name FROM categories ORDER BY id")
@@ -185,12 +221,8 @@ func (r *ExpenseRepository) GetAllCategories() ([]models.Category, error) {
 }
 
 func (r *ExpenseRepository) GetAllFiltered(categoryID int, dateFrom, dateTo string, userID int) ([]models.Expense, error) {
-	query := `
-		SELECT e.id, e.amount, e.description, e.date, e.category_id, c.name AS category_name, e.user_id
-		FROM expenses e 
-		LEFT JOIN categories c ON e.category_id = c.id
-	`
-	
+	query := expenseColumns
+
 	conditions := []string{"e.user_id = ?"}
 	args := []any{userID}
 
@@ -207,13 +239,11 @@ func (r *ExpenseRepository) GetAllFiltered(categoryID int, dateFrom, dateTo stri
 		args = append(args, dateTo)
 	}
 
-
 	if len(conditions) > 0 {
 		query += " WHERE " + strings.Join(conditions, " AND ")
 	}
 
 	query += " ORDER BY e.id"
-
 
 	rows, err := r.db.Query(query, args...)
 	if err != nil {
@@ -221,26 +251,12 @@ func (r *ExpenseRepository) GetAllFiltered(categoryID int, dateFrom, dateTo stri
 	}
 	defer rows.Close()
 
-	var expenses []models.Expense
-	for rows.Next() {
-		var e models.Expense
-		err := rows.Scan(&e.ID, &e.Amount, &e.Description, &e.Date, &e.CategoryID, &e.CategoryName, &e.UserID)
-		if err != nil {
-			return nil, err
-		}
-		expenses = append(expenses, e)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return expenses, nil
+	return scanExpenses(rows)
 }
 
 func (r *ExpenseRepository) GetStatsByCategory(userID int, dateFrom, dateTo string) ([]models.CategoryStat, error) {
 	query := `
-		SELECT c.name, SUM(e.amount) AS total
+		SELECT COALESCE(c.name, '') AS name, SUM(e.amount) AS total
 		FROM expenses e
 		LEFT JOIN categories c ON e.category_id = c.id
 		WHERE e.user_id = ?
@@ -257,7 +273,7 @@ func (r *ExpenseRepository) GetStatsByCategory(userID int, dateFrom, dateTo stri
 		args = append(args, dateTo)
 	}
 
-	query += " GROUP BY c.name ORDER BY total DESC"
+	query += " GROUP BY COALESCE(c.name, '') ORDER BY total DESC"
 
 	rows, err := r.db.Query(query, args...)
 	if err != nil {
@@ -275,7 +291,6 @@ func (r *ExpenseRepository) GetStatsByCategory(userID int, dateFrom, dateTo stri
 	}
 	return stats, rows.Err()
 }
-
 
 func (r *ExpenseRepository) GetStatsByMonth(userID int, dateFrom, dateTo string) ([]models.MonthStat, error) {
 	query := `

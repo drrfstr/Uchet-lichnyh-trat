@@ -1,14 +1,18 @@
 {{define "content"}}
 <h2>Список трат</h2>
 
+{{if .Error}}<p>{{.Error}}</p>{{end}}
+
 <form method="POST" action="/add">
-    <input type="number" name="amount" placeholder="Сумма" required>
-    <input type="text" name="description" placeholder="Описание" required>
-    <input type="date" name="date" required>
+    <input type="number" name="amount" placeholder="Сумма" value="{{.Form.Amount}}" required>
+    <input type="text" name="description" placeholder="Описание" value="{{.Form.Description}}" required>
+    <input type="date" name="date" value="{{.Form.Date}}" required>
     <select name="category_id" required>
         <option value="" disabled selected>Выберите категорию</option>
             {{range .Categories}}
-                <option value="{{.ID}}">{{.Name}}</option>
+                <option value="{{.ID}}" {{if eq .ID $.Form.CategoryID}}selected{{end}}>
+                    {{.Name}}
+                </option>
             {{end}}
     </select>
     <button type="submit">Добавить</button>

@@ -1,8 +1,12 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
+
 	"project/models"
+
 	"golang.org/x/crypto/bcrypt"
 	"time"
 
@@ -11,10 +15,17 @@ import (
 
 )
 
+func isUniqueViolation(err error) bool {
+	return strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
 func (h *Handler) RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	
 	if r.Method == "GET" {
-		pages["register"].ExecuteTemplate(w, "layout", map[string]any{"Title": "Регистрация"})
+		err := pages["register"].ExecuteTemplate(w, "layout", map[string]any{"Title": "Регистрация"})
+		if err != nil {
+			fmt.Printf("ExecuteTemplate error: %s", err)
+		}
 		return
 	}
 
@@ -39,7 +50,11 @@ func (h *Handler) RegisterHandler(w http.ResponseWriter, r *http.Request) {
 		PasswordHash: string(hash),
 	})
 	if err != nil {
-		http.Error(w, "Ошибка базы (возможно, email занят)", http.StatusInternalServerError)
+		if isUniqueViolation(err) {
+			http.Error(w, "пользователь с таким именем или email уже есть", http.StatusConflict)
+			return
+		}
+		http.Error(w, "ошибка записи пользователя", http.StatusInternalServerError)
 		return
 	}
 
@@ -51,7 +66,10 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 
 
 	if r.Method == "GET" {
-		pages["login"].ExecuteTemplate(w, "layout", map[string]any{"Title": "Вход"})
+		err := pages["login"].ExecuteTemplate(w, "layout", map[string]any{"Title": "Вход"})
+		if err != nil {
+			fmt.Printf("ExecuteTemplate error: %s", err)
+		}
 		return
 	}
 
@@ -83,7 +101,7 @@ func (h *Handler) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	
 	sessionsMu.Lock()
 	sessions[sessionID] = Session{
-		UserID:    int(u.ID),
+		UserID:    u.ID,
 		ExpiresAt: time.Now().Add(24 * time.Hour), // сессия живет сутки
 	}
 	sessionsMu.Unlock()

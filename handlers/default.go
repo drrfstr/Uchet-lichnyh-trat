@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"project/models"
 	"project/repository"
@@ -14,12 +13,14 @@ import (
 )
 
 var pages = map[string]*template.Template{
-	"index":    template.Must(template.ParseFS(templates.FS, "layout.html", "index.html")),
-	"about":    template.Must(template.ParseFS(templates.FS, "layout.html", "about.html")),
-	"edit":     template.Must(template.ParseFS(templates.FS, "layout.html", "edit.html")),
-	"register": template.Must(template.ParseFS(templates.FS, "layout.html", "register.html")),
-	"login":    template.Must(template.ParseFS(templates.FS, "layout.html", "login.html")),
-	"stats": 	template.Must(template.ParseFS(templates.FS, "layout.html", "stats.html")),
+	"index":       template.Must(template.ParseFS(templates.FS, "layout.html", "index.html")),
+	"about":       template.Must(template.ParseFS(templates.FS, "layout.html", "about.html")),
+	"edit":        template.Must(template.ParseFS(templates.FS, "layout.html", "edit.html")),
+	"register":    template.Must(template.ParseFS(templates.FS, "layout.html", "register.html")),
+	"login":       template.Must(template.ParseFS(templates.FS, "layout.html", "login.html")),
+	"stats":       template.Must(template.ParseFS(templates.FS, "layout.html", "stats.html")),
+	"notFound":    template.Must(template.ParseFS(templates.FS, "layout.html", "404.html")),
+	"serverError": template.Must(template.ParseFS(templates.FS, "layout.html", "500.html")),
 }
 
 type Handler struct {
@@ -30,17 +31,47 @@ func NewHandler(repo *repository.ExpenseRepository) *Handler {
 	return &Handler{db: repo}
 }
 
+func renderNotFound(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusNotFound)
+	err := pages["notFound"].ExecuteTemplate(w, "layout", map[string]any{"Title": "Не найдено"})
+	if err != nil {
+		fmt.Printf("ExecuteTemplate error: %s", err)
+	}
+}
+
+func renderServerError(w http.ResponseWriter, err error) {
+	if err != nil {
+		fmt.Printf("обработчик: %s\n", err)
+	}
+
+	w.WriteHeader(http.StatusInternalServerError)
+	tplErr := pages["serverError"].ExecuteTemplate(w, "layout", map[string]any{"Title": "Ошибка"})
+	if tplErr != nil {
+		fmt.Printf("ExecuteTemplate error: %s", tplErr)
+	}
+}
+
 func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
-		http.NotFound(w, r)
+		renderNotFound(w)
 		return
 	}
 
+	categories, err := h.db.GetAllCategories()
+	if err != nil {
+		renderServerError(w, err)
+		return
+	}
+
+	h.renderIndexPage(w, r, categories, expenseForm{}, "")
+}
+
+func (h *Handler) renderIndexPage(w http.ResponseWriter, r *http.Request, categories []models.Category, form expenseForm, formError string) {
 	userID := getUserID(r)
 
 	user, err := h.db.GetUserByID(userID)
 	if err != nil {
-		http.Error(w, "ошибка получения пользователя", http.StatusInternalServerError)
+		renderServerError(w, err)
 		return
 	}
 
@@ -57,13 +88,7 @@ func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 
 	expenses, err := h.db.GetAllFiltered(categoryID, dateFrom, dateTo, userID)
 	if err != nil {
-		http.Error(w, "ошибка базы: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	categories, err := h.db.GetAllCategories()
-	if err != nil {
-		http.Error(w, "ошибка базы: "+err.Error(), http.StatusInternalServerError)
+		renderServerError(w, err)
 		return
 	}
 
@@ -74,7 +99,13 @@ func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 		"CurrentCategory": categoryID,
 		"CurrentFrom":     dateFrom,
 		"CurrentTo":       dateTo,
-		"User": 		   user,
+		"User":            user,
+		"Form":            form,
+		"Error":           formError,
+	}
+
+	if formError != "" {
+		w.WriteHeader(http.StatusBadRequest)
 	}
 
 	err = pages["index"].ExecuteTemplate(w, "layout", data)
@@ -94,53 +125,39 @@ func (h *Handler) About(w http.ResponseWriter, r *http.Request) {
 }
 
 func PingHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method == "GET" {
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprintln(w, "pong")
-	} else {
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	if r.Method != http.MethodGet {
+		http.Error(w, "метод не поддерживается", http.StatusMethodNotAllowed)
+		return
 	}
+
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintln(w, "pong")
 }
 
 func (h *Handler) AddExpense(w http.ResponseWriter, r *http.Request) {
-	userID := getUserID(r)
-	
-	if r.Method != "POST" {
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	if r.Method != http.MethodPost {
+		http.Error(w, "метод не поддерживается", http.StatusMethodNotAllowed)
 		return
 	}
 
-	amount, err := strconv.Atoi(r.FormValue("amount"))
+	categories, err := h.db.GetAllCategories()
 	if err != nil {
-		http.Error(w, "неверная сумма", http.StatusBadRequest)
+		renderServerError(w, err)
 		return
 	}
 
-	description := r.FormValue("description")
-
-	dateStr := r.FormValue("date")
-	date, err := time.Parse("2006-01-02", dateStr)
-	if err != nil {
-		http.Error(w, "неверная дата", http.StatusBadRequest)
+	form, formError := parseExpenseForm(r, categories)
+	if formError != "" {
+		h.renderIndexPage(w, r, categories, form, formError)
 		return
 	}
 
-	category, err := strconv.Atoi(r.FormValue("category_id"))
-	if err != nil {
-		http.Error(w, "неверный id категории", http.StatusBadRequest)
-	}
+	expense := form.toExpense()
+	expense.UserID = getUserID(r)
 
-	newExpense := models.Expense{
-		Amount:      amount,
-		Description: description,
-		Date:        date,
-		CategoryID:  category,
-		UserID: userID,
-	}
-
-	_, err = h.db.CreateExpense(newExpense)
+	_, err = h.db.CreateExpense(expense)
 	if err != nil {
-		http.Error(w, "ошибка базы: "+err.Error(), http.StatusInternalServerError)
+		renderServerError(w, err)
 		return
 	}
 
@@ -151,20 +168,39 @@ func (h *Handler) ExpenseRoutes(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 
 	switch {
-	case strings.HasSuffix(path, "/edit") && r.Method == "POST":
+	case strings.HasSuffix(path, "/edit") && r.Method == http.MethodPost:
 		h.UpdateExpense(w, r)
-	case strings.HasSuffix(path, "/delete") && r.Method == "POST":
+	case strings.HasSuffix(path, "/delete") && r.Method == http.MethodPost:
 		h.DeleteExpense(w, r)
-	case r.Method == "GET":
+	case r.Method == http.MethodGet:
 		h.EditForm(w, r)
 	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		http.Error(w, "метод не поддерживается", http.StatusMethodNotAllowed)
+	}
+}
+
+func renderEditPage(w http.ResponseWriter, id int, categories []models.Category, form expenseForm, formError string) {
+	data := map[string]any{
+		"Title":      "Редактирование траты",
+		"ID":         id,
+		"Categories": categories,
+		"Form":       form,
+		"Error":      formError,
+	}
+
+	if formError != "" {
+		w.WriteHeader(http.StatusBadRequest)
+	}
+
+	err := pages["edit"].ExecuteTemplate(w, "layout", data)
+	if err != nil {
+		fmt.Printf("ExecuteTemplate error: %s", err)
 	}
 }
 
 func (h *Handler) EditForm(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDFromPath(r.URL.Path, "/expenses/")
-	
+
 	userID := getUserID(r)
 
 	if err != nil {
@@ -174,25 +210,18 @@ func (h *Handler) EditForm(w http.ResponseWriter, r *http.Request) {
 
 	expense, err := h.db.GetByID(id, userID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		fmt.Printf("получение траты %d: %s\n", id, err)
+		renderNotFound(w)
 		return
 	}
 
 	categories, err := h.db.GetAllCategories()
 	if err != nil {
-		http.Error(w, "ошибка базы: "+err.Error(), http.StatusNotFound)
+		renderServerError(w, err)
 		return
 	}
 
-	data := map[string]any{
-		"Title":      "Редактирование траты",
-		"Expense":    expense,
-		"Categories": categories,
-	}
-	err = pages["edit"].ExecuteTemplate(w, "layout", data)
-	if err != nil {
-		fmt.Printf("ExecuteTemplate error: %s", err)
-	}
+	renderEditPage(w, id, categories, expenseFormFromExpense(expense), "")
 }
 
 func (h *Handler) UpdateExpense(w http.ResponseWriter, r *http.Request) {
@@ -204,39 +233,26 @@ func (h *Handler) UpdateExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	amount, err := strconv.Atoi(r.FormValue("amount"))
+	categories, err := h.db.GetAllCategories()
 	if err != nil {
-		http.Error(w, "неверная сумма", http.StatusBadRequest)
+		renderServerError(w, err)
 		return
 	}
 
-	description := r.FormValue("description")
-
-	dateStr := r.FormValue("date")
-	date, err := time.Parse("2006-01-02", dateStr)
-	if err != nil {
-		http.Error(w, "неверная дата", http.StatusBadRequest)
+	form, formError := parseExpenseForm(r, categories)
+	if formError != "" {
+		renderEditPage(w, id, categories, form, formError)
 		return
 	}
 
-	category, err := strconv.Atoi(r.FormValue("category_id"))
-	if err != nil {
-		http.Error(w, "неверная категория", http.StatusBadRequest)
-		return
-	}
-
-	upd := models.Expense{
-		ID:          id,
-		Amount:      amount,
-		Description: description,
-		Date:        date,
-		CategoryID:  category,
-		UserID: userID,
-	}
+	upd := form.toExpense()
+	upd.ID = id
+	upd.UserID = userID
 
 	err = h.db.Update(upd)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		fmt.Printf("обновление траты %d: %s\n", id, err)
+		renderNotFound(w)
 		return
 	}
 
@@ -253,26 +269,27 @@ func (h *Handler) DeleteExpense(w http.ResponseWriter, r *http.Request) {
 
 	err = h.db.Delete(id, userID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		fmt.Printf("удаление траты %d: %s\n", id, err)
+		renderNotFound(w)
 		return
 	}
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func parseIDFromPath(path, prefix string) (int64, error) {
+func parseIDFromPath(path, prefix string) (int, error) {
 	raw := strings.TrimPrefix(path, prefix)
 	if i := strings.Index(raw, "/"); i != -1 {
 		raw = raw[:i]
 	}
-	return strconv.ParseInt(raw, 10, 64)
+	return strconv.Atoi(raw)
 }
 
 func (h *Handler) StatsPage(w http.ResponseWriter, r *http.Request) {
 	userID := getUserID(r)
 	user, err := h.db.GetUserByID(userID)
 	if err != nil {
-		http.Error(w, "ошибка получения пользователя", http.StatusInternalServerError)
+		renderServerError(w, err)
 		return
 	}
 
@@ -280,5 +297,9 @@ func (h *Handler) StatsPage(w http.ResponseWriter, r *http.Request) {
 		"Title": "Статистика",
 		"User":  user,
 	}
-	pages["stats"].ExecuteTemplate(w, "layout", data)
+
+	err = pages["stats"].ExecuteTemplate(w, "layout", data)
+	if err != nil {
+		fmt.Printf("ExecuteTemplate error: %s", err)
+	}
 }
