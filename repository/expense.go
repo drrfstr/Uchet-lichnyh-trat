@@ -5,16 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
 	"project/models"
 
-	"os"
-	"path/filepath"
-
 	_ "modernc.org/sqlite"
 )
+
+var ErrExpenseNotFound = errors.New("трата не найдена")
 
 type ExpenseRepository struct {
 	db *sql.DB
@@ -31,35 +31,117 @@ func NewExpenseRepository(dbPath string) *ExpenseRepository {
 		log.Fatal("база не отвечает:", err)
 	}
 
-	dirPath := "./repository/migrations"
-	dirEntries, err := os.ReadDir(dirPath)
+	repo := &ExpenseRepository{db: db}
+
+	err = repo.applyMigrations()
 	if err != nil {
-		log.Fatal("ошибка чтения папки базы данных: ", err)
+		log.Fatal("не удалось применить миграции: ", err)
 	}
 
-	for _, entry := range dirEntries {
+	return repo
+}
 
-		if entry.IsDir() {
+func (r *ExpenseRepository) applyMigrations() error {
+	_, err := r.db.Exec(`CREATE TABLE IF NOT EXISTS schema_version (
+	name TEXT PRIMARY KEY,
+	applied_at TEXT NOT NULL
+)`)
+	if err != nil {
+		return err
+	}
+
+	applied, err := r.appliedVersions()
+	if err != nil {
+		return err
+	}
+
+	names, err := r.migrationNames()
+	if err != nil {
+		return err
+	}
+
+	for _, name := range names {
+		if applied[name] {
 			continue
 		}
 
-		filePath := filepath.Join(dirPath, entry.Name())
-		content, err := os.ReadFile(filePath)
+		content, err := migrationFS.ReadFile("migrations/" + name)
 		if err != nil {
-			log.Printf("не удалось прочитать файл %s: %v", filePath, err)
-			continue
+			return err
 		}
 
-		sql := string(content)
-
-		_, err = db.Exec(sql)
+		err = r.applyMigration(name, string(content))
 		if err != nil {
-			log.Fatal("не удалось создать таблицу:", err)
+			return fmt.Errorf("%s: %w", name, err)
 		}
 
+		log.Println("применил миграцию", name)
 	}
 
-	return &ExpenseRepository{db: db}
+	return nil
+}
+
+func (r *ExpenseRepository) migrationNames() ([]string, error) {
+	entries, err := migrationFS.ReadDir("migrations")
+	if err != nil {
+		return nil, err
+	}
+
+	names := []string{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		names = append(names, entry.Name())
+	}
+
+	sort.Strings(names)
+
+	if len(names) == 0 {
+		return nil, errors.New("в папке миграций нет файлов")
+	}
+
+	return names, nil
+}
+
+func (r *ExpenseRepository) appliedVersions() (map[string]bool, error) {
+	rows, err := r.db.Query("SELECT name FROM schema_version")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	applied := map[string]bool{}
+	for rows.Next() {
+		var name string
+		err = rows.Scan(&name)
+		if err != nil {
+			return nil, err
+		}
+		applied[name] = true
+	}
+
+	return applied, rows.Err()
+}
+
+func (r *ExpenseRepository) applyMigration(name string, content string) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	_, err = tx.Exec(content)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec("INSERT INTO schema_version (name, applied_at) VALUES (?, ?)", name, time.Now().Format(time.RFC3339))
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *ExpenseRepository) Close() {
@@ -140,16 +222,6 @@ func (r *ExpenseRepository) CreateExpense(e models.Expense) (int, error) {
 	return int(id), nil
 }
 
-func (r *ExpenseRepository) GetAll() ([]models.Expense, error) {
-	rows, err := r.db.Query(expenseColumns + " ORDER BY e.id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	return scanExpenses(rows)
-}
-
 func (r *ExpenseRepository) GetByID(id int, userID int) (models.Expense, error) {
 	row := r.db.QueryRow(
 		expenseColumns+" WHERE e.id = ? AND e.user_id = ?",
@@ -159,7 +231,7 @@ func (r *ExpenseRepository) GetByID(id int, userID int) (models.Expense, error) 
 	e, err := scanExpense(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return models.Expense{}, errors.New("трата не найдена")
+			return models.Expense{}, ErrExpenseNotFound
 		}
 		return models.Expense{}, err
 	}
@@ -181,7 +253,7 @@ func (r *ExpenseRepository) Update(e models.Expense) error {
 		return err
 	}
 	if rowsAffected == 0 {
-		return errors.New("трата не найдена")
+		return ErrExpenseNotFound
 	}
 	return nil
 }
@@ -197,7 +269,7 @@ func (r *ExpenseRepository) Delete(id int, userID int) error {
 		return err
 	}
 	if rowsAffected == 0 {
-		return errors.New("трата не найдена")
+		return ErrExpenseNotFound
 	}
 	return nil
 }
@@ -243,7 +315,7 @@ func (r *ExpenseRepository) GetAllFiltered(categoryID int, dateFrom, dateTo stri
 		query += " WHERE " + strings.Join(conditions, " AND ")
 	}
 
-	query += " ORDER BY e.id"
+	query += " ORDER BY e.date DESC, e.id DESC"
 
 	rows, err := r.db.Query(query, args...)
 	if err != nil {

@@ -1,9 +1,21 @@
 {{define "content"}}
-<h1>Вход</h1>
-<form method="POST" action="/login">
-    <label>Email: <input type="email" name="email" required></label><br>
-    <label>Пароль: <input type="password" name="password" required></label><br>
-    <button type="submit">Войти</button>
-</form>
-<a href="/register">Нет аккаунта? Зарегистрироваться</a>
+{{if .Error}}<p class="flash">{{.Error}}</p>{{end}}
+
+<section class="card">
+    <h2>Вход в аккаунт</h2>
+    <form method="POST" action="/login">
+        <div class="grid">
+            <label class="field">
+                <span>Email</span>
+                <input type="email" name="email" value="{{.Email}}" autocomplete="username" required>
+            </label>
+            <label class="field">
+                <span>Пароль</span>
+                <input type="password" name="password" autocomplete="current-password" required>
+            </label>
+            <button type="submit" class="btn-primary">Войти</button>
+        </div>
+    </form>
+    <p class="hint">Ещё нет аккаунта? <a href="/register">Создать аккаунт</a>. Пароль хранится в виде хэша, срок действия входа — сутки.</p>
+</section>
 {{end}}

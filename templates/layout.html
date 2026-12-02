@@ -3,27 +3,50 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>{{.Title}}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="description" content="Учёт личных трат: записи по категориям, фильтр, статистика и экспорт в CSV.">
+    <title>{{.Title}} — учёт личных трат</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-    <header>
-        <h1>Учёт личных трат</h1>
-        <nav>
+<header class="site-header">
+    <div class="wrap header-inner">
+        <a class="brand" href="/">Учёт личных трат</a>
+        <nav class="nav">
             {{if .User.Name}}
-                <span>{{.User.Name}} ({{.User.Email}})</span>
+                <a href="/" {{if eq .Section "list"}}class="active" aria-current="page"{{end}}>Список трат</a>
+                <a href="/stats" {{if eq .Section "stats"}}class="active" aria-current="page"{{end}}>Статистика</a>
+                <a href="{{.ExportURL}}">Экспорт в CSV</a>
+                <a href="/about" {{if eq .Section "about"}}class="active" aria-current="page"{{end}}>О программе</a>
             {{else}}
-                <span>Unautorized (#####)</span>
+                <a href="/login" {{if eq .Section "login"}}class="active" aria-current="page"{{end}}>Вход</a>
+                <a href="/register" {{if eq .Section "register"}}class="active" aria-current="page"{{end}}>Регистрация</a>
+                <a href="/about" {{if eq .Section "about"}}class="active" aria-current="page"{{end}}>О программе</a>
             {{end}}
-            <a href="/">Главная</a>
-            <a href="/stats">Статистика</a>
-            <a href="/about">О программе</a>
-            <a href="/logout">Выйти</a>
         </nav>
-    </header>
-    <main>
-        {{template "content" .}}
-    </main>
+    </div>
+</header>
+<div class="userbar">
+    <div class="wrap userbar-inner">
+    {{if .User.Name}}
+        <span>Пользователь: <strong>{{.User.Name}}</strong>, {{.User.Email}}</span>
+        <span class="spacer"></span>
+        <a href="/logout">Выйти</a>
+    {{else}}
+        <span>Вы не авторизованы: траты видны только после входа.</span>
+        <span class="spacer"></span>
+        <a href="/login">Войти</a>
+        <a href="/register">Создать аккаунт</a>
+    {{end}}
+    </div>
+</div>
+<main class="wrap">
+    {{template "content" .}}
+</main>
+<footer class="site-footer">
+    <div class="wrap">Учёт личных трат: список, статистика, экспорт.</div>
+</footer>
 </body>
 </html>
 {{end}}

@@ -1,4 +1,4 @@
-package models 
+package models
 
 type CategoryStat struct {
 	Name  string `json:"name"`

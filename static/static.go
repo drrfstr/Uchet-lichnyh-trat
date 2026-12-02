@@ -1,4 +1,5 @@
 package static
+
 import "embed"
 
 //go:embed *.css

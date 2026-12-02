@@ -1,12 +1,18 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"project/models"
+)
+
+const (
+	maxDescriptionLen = 200
+	maxExpenseAmount  = 1_000_000_000
 )
 
 type expenseForm struct {
@@ -46,43 +52,44 @@ func hasCategory(categories []models.Category, id int) bool {
 	return false
 }
 
-func parseExpenseForm(r *http.Request, categories []models.Category) (expenseForm, string) {
+func parseExpenseForm(r *http.Request, categories []models.Category) (expenseForm, []string) {
 	form := expenseForm{
 		Amount:      strings.TrimSpace(r.FormValue("amount")),
 		Description: strings.TrimSpace(r.FormValue("description")),
 		Date:        strings.TrimSpace(r.FormValue("date")),
 	}
 
-	message := ""
-	fail := func(text string) {
-		if message == "" {
-			message = text
-		}
-	}
+	problems := []string{}
 
 	amount, err := strconv.Atoi(form.Amount)
-	if err != nil {
-		fail("сумма должна быть числом")
-	} else if amount <= 0 {
-		fail("сумма должна быть больше нуля")
+	switch {
+	case err != nil:
+		problems = append(problems, "сумма должна быть числом")
+	case amount <= 0:
+		problems = append(problems, "сумма должна быть больше нуля")
+	case amount > maxExpenseAmount:
+		problems = append(problems, fmt.Sprintf("слишком большая сумма, максимум %d", maxExpenseAmount))
 	}
 
 	if form.Description == "" {
-		fail("нужно описание траты")
+		problems = append(problems, "нужно описание траты")
+	} else if len([]rune(form.Description)) > maxDescriptionLen {
+		problems = append(problems, fmt.Sprintf("описание не длиннее %d символов", maxDescriptionLen))
 	}
 
 	if _, err := time.Parse(models.DateLayout, form.Date); err != nil {
-		fail("дата должна быть в формате 2026-12-31")
+		problems = append(problems, "дата должна быть в формате 2026-12-31")
 	}
 
 	categoryID, err := strconv.Atoi(r.FormValue("category_id"))
-	if err != nil {
-		fail("нужно выбрать категорию")
-	} else if !hasCategory(categories, categoryID) {
-		fail("такой категории нет в списке")
-	} else {
+	switch {
+	case err != nil:
+		problems = append(problems, "нужно выбрать категорию")
+	case !hasCategory(categories, categoryID):
+		problems = append(problems, "такой категории нет в списке")
+	default:
 		form.CategoryID = categoryID
 	}
 
-	return form, message
+	return form, problems
 }

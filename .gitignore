@@ -33,3 +33,7 @@ go.work.sum
 
 # Database
 *.db
+
+# local files
+todo.md
+tz.txt

@@ -6,6 +6,8 @@ import (
 	"project/models"
 )
 
+var ErrUserNotFound = errors.New("пользователь не найден")
+
 func (r *ExpenseRepository) CreateUser(u models.User) error {
 	_, err := r.db.Exec(
 		"INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
@@ -22,7 +24,7 @@ func (r *ExpenseRepository) GetUserByEmail(email string) (models.User, error) {
 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return models.User{}, errors.New("пользователь не найден")
+			return models.User{}, ErrUserNotFound
 		}
 		return models.User{}, err
 	}
@@ -30,16 +32,16 @@ func (r *ExpenseRepository) GetUserByEmail(email string) (models.User, error) {
 }
 
 func (r *ExpenseRepository) GetUserByID(id int) (models.User, error) {
- 	var u models.User
- 	err := r.db.QueryRow(
-  		"SELECT id, name, email FROM users WHERE id = ?", id,
+	var u models.User
+	err := r.db.QueryRow(
+		"SELECT id, name, email FROM users WHERE id = ?", id,
 	).Scan(&u.ID, &u.Name, &u.Email)
 
- 	if err != nil {
-  		if errors.Is(err, sql.ErrNoRows) {
-   			return models.User{}, errors.New("пользователь не найден")
- 		}
-  		return models.User{}, err
- 	}
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return models.User{}, ErrUserNotFound
+		}
+		return models.User{}, err
+	}
 	return u, nil
 }

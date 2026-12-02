@@ -1,74 +1,114 @@
 {{define "content"}}
-<h2>Список трат</h2>
-
-{{if .Error}}<p>{{.Error}}</p>{{end}}
-
-<form method="POST" action="/add">
-    <input type="number" name="amount" placeholder="Сумма" value="{{.Form.Amount}}" required>
-    <input type="text" name="description" placeholder="Описание" value="{{.Form.Description}}" required>
-    <input type="date" name="date" value="{{.Form.Date}}" required>
-    <select name="category_id" required>
-        <option value="" disabled selected>Выберите категорию</option>
-            {{range .Categories}}
-                <option value="{{.ID}}" {{if eq .ID $.Form.CategoryID}}selected{{end}}>
-                    {{.Name}}
-                </option>
+{{if .Errors}}
+    <div class="flash">
+        <ul>
+            {{range .Errors}}
+                <li>{{.}}</li>
             {{end}}
-    </select>
-    <button type="submit">Добавить</button>
-</form>
+        </ul>
+    </div>
+{{end}}
 
-<form method="GET" action="/" style="margin-bottom: 20px;">
-    <span>Фильтры</span>
-    <select name="category">
-        <option value="">Все категории</option>
-        {{range .Categories}}
-            <option value="{{.ID}}" {{if eq .ID $.CurrentCategory}}selected{{end}}>
-                {{.Name}}
-            </option>
-        {{end}}
-    </select>
+<section class="card">
+    <h2>Добавить трату</h2>
+    <form method="POST" action="/add">
+        <input type="hidden" name="category" value="{{if .CurrentCategory}}{{.CurrentCategory}}{{end}}">
+        <input type="hidden" name="from" value="{{.CurrentFrom}}">
+        <input type="hidden" name="to" value="{{.CurrentTo}}">
+        <div class="grid">
+            <label class="field">
+                <span>Сумма</span>
+                <input type="number" name="amount" min="1" max="1000000000" value="{{.Form.Amount}}" required>
+            </label>
+            <label class="field">
+                <span>Описание</span>
+                <input type="text" name="description" maxlength="200" value="{{.Form.Description}}" required>
+            </label>
+            <label class="field">
+                <span>Дата</span>
+                <input type="date" name="date" value="{{.Form.Date}}" required>
+            </label>
+            <label class="field">
+                <span>Категория</span>
+                <select name="category_id" required>
+                    <option value="" disabled selected>Выберите категорию</option>
+                    {{range .Categories}}
+                        <option value="{{.ID}}" {{if eq .ID $.Form.CategoryID}}selected{{end}}>{{.Name}}</option>
+                    {{end}}
+                </select>
+            </label>
+            <button type="submit" class="btn-primary">Добавить</button>
+        </div>
+    </form>
+    <p class="hint">Дата подставляется сегодняшняя, категории берутся из справочника.</p>
+</section>
 
-    <label>От: <input type="date" name="from" value="{{.CurrentFrom}}"></label>
-    <label>До: <input type="date" name="to" value="{{.CurrentTo}}"></label>
+<section class="card card-muted">
+    <h3>Фильтр списка</h3>
+    <form method="GET" action="/">
+        <div class="grid">
+            <label class="field">
+                <span>Категория</span>
+                <select name="category">
+                    <option value="">Все категории</option>
+                    {{range .Categories}}
+                        <option value="{{.ID}}" {{if eq .ID $.CurrentCategory}}selected{{end}}>{{.Name}}</option>
+                    {{end}}
+                </select>
+            </label>
+            <label class="field">
+                <span>С даты</span>
+                <input type="date" name="from" value="{{.CurrentFrom}}">
+            </label>
+            <label class="field">
+                <span>По дату</span>
+                <input type="date" name="to" value="{{.CurrentTo}}">
+            </label>
+            <button type="submit" class="btn-quiet">Применить</button>
+            <a class="link-button" href="/">Сбросить фильтр</a>
+        </div>
+    </form>
+</section>
 
-    <button type="submit">Фильтр</button>
-    <a href="/" style="margin-left: 10px;">Сброс</a>
-</form>
-
-<table>
-    <thead>
-        <tr>
-            <th>Дата</th>
-            <th>Категория</th>
-            <th>Описание</th>
-            <th>Сумма</th>
-            <th>Действия</th>
-        </tr>
-    </thead>
-    <tbody>
-        {{range .Expenses}}
-        <tr>
-            <td>{{.Date.Format "02.01.2006"}}</td>
-            <td>{{.CategoryName}}</td>
-            <td>{{.Description}}</td>
-            <td>{{.Amount}}</td>
-            <td>
-                <a href="/expenses/{{.ID}}/edit">Редактировать</a>
-
-                <form method="POST" action="/expenses/{{.ID}}/delete" style="display:inline">
-                    <button type="submit"
-                            onclick="return confirm('Удалить эту трату?')">
-                        Удалить
-                    </button>
-                </form>
-            </td>
-        </tr>
-        {{else}}
-        <tr>
-            <td colspan="4">Трат пока нет</td>
-        </tr>
-        {{end}}
-    </tbody>
-</table>
+<section class="card">
+    <h2>Мои траты</h2>
+    <div class="table-wrap">
+        <table>
+            <caption>Показано записей: {{len .Expenses}}</caption>
+            <thead>
+            <tr>
+                <th scope="col">Дата</th>
+                <th scope="col">Категория</th>
+                <th scope="col">Описание</th>
+                <th scope="col" class="num">Сумма</th>
+                <th scope="col" class="num">Действия</th>
+            </tr>
+            </thead>
+            <tbody>
+            {{range .Expenses}}
+            <tr>
+                <td>{{.Date.Format "02.01.2006"}}</td>
+                <td>{{.CategoryName}}</td>
+                <td>{{.Description}}</td>
+                <td class="num">{{.Amount | money}}</td>
+                <td class="actions">
+                    <a href="/expenses/{{.ID}}/edit{{$.FilterQuery}}">Изменить</a>
+                    <form method="POST" action="/expenses/{{.ID}}/delete">
+                        <input type="hidden" name="category" value="{{if $.CurrentCategory}}{{$.CurrentCategory}}{{end}}">
+                        <input type="hidden" name="from" value="{{$.CurrentFrom}}">
+                        <input type="hidden" name="to" value="{{$.CurrentTo}}">
+                        <button type="submit" class="btn-danger" onclick="return confirm('Удалить эту трату?')">Удалить</button>
+                    </form>
+                </td>
+            </tr>
+            {{else}}
+            <tr>
+                <td class="empty" colspan="5">Записей нет. Добавьте первую трату в форме выше или сбросьте фильтр.</td>
+            </tr>
+            {{end}}
+            </tbody>
+        </table>
+    </div>
+    <p class="hint">Все записи относятся только к текущему пользователю.</p>
+</section>
 {{end}}

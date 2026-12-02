@@ -1,36 +1,45 @@
 {{define "content"}}
-<h1>Редактирование траты</h1>
+{{if .Errors}}
+    <div class="flash">
+        <ul>
+            {{range .Errors}}
+                <li>{{.}}</li>
+            {{end}}
+        </ul>
+    </div>
+{{end}}
 
-{{if .Error}}<p>{{.Error}}</p>{{end}}
-
-<form method="POST" action="/expenses/{{.ID}}/edit">
-	<label>
-		Сумма:
-		<input type="number" name="amount" value="{{.Form.Amount}}" required>
-	</label>
-	<br>
-
-	<label>
-		Описание:
-		<input type="text" name="description" value="{{.Form.Description}}" required>
-	</label>
-	<br>
-
-	<label>
-		Дата:
-		<input type="date" name="date" value="{{.Form.Date}}" required>
-	</label>
-	<br>
-
-	<select name="category_id" required>
-		{{range .Categories}}
-			<option value="{{.ID}}" {{if eq .ID $.Form.CategoryID}}selected{{end}}>
-				{{.Name}}
-			</option>
-		{{end}}
-	</select>
-
-	<button type="submit">Сохранить</button>
-	<a href="/">Отмена</a>
-</form>
+<section class="card">
+    <h2>Изменение траты №{{.ID}}</h2>
+    <form method="POST" action="/expenses/{{.ID}}/edit">
+        <input type="hidden" name="category" value="{{if .CurrentCategory}}{{.CurrentCategory}}{{end}}">
+        <input type="hidden" name="from" value="{{.CurrentFrom}}">
+        <input type="hidden" name="to" value="{{.CurrentTo}}">
+        <div class="grid">
+            <label class="field">
+                <span>Сумма</span>
+                <input type="number" name="amount" min="1" max="1000000000" value="{{.Form.Amount}}" required>
+            </label>
+            <label class="field">
+                <span>Описание</span>
+                <input type="text" name="description" maxlength="200" value="{{.Form.Description}}" required>
+            </label>
+            <label class="field">
+                <span>Дата</span>
+                <input type="date" name="date" value="{{.Form.Date}}" required>
+            </label>
+            <label class="field">
+                <span>Категория</span>
+                <select name="category_id" required>
+                    {{range .Categories}}
+                        <option value="{{.ID}}" {{if eq .ID $.Form.CategoryID}}selected{{end}}>{{.Name}}</option>
+                    {{end}}
+                </select>
+            </label>
+            <button type="submit" class="btn-primary">Сохранить</button>
+            <a class="link-button" href="/{{.FilterQuery}}">Отмена</a>
+        </div>
+    </form>
+    <p class="hint">Изменить можно только свою запись. После сохранения список обновится.</p>
+</section>
 {{end}}
